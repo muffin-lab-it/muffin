@@ -10,11 +10,13 @@ import { loadEvals, metricLines, type EvalRow } from "./admin-evals";
 import type { Cost } from "./pricing";
 
 export const QUALITY_FACTS = {
-  asOf: "2026-11-17",
-  tests: 946,
-  mergedPrs: 102,
-  codexReviewedPrs: 61,
-  codexFindingsFixed: 23,
+  asOf: "2026-11-30",
+  tests: 1431,
+  mergedPrs: 186,
+  /** 머지된 PR 중 Codex 가 리뷰를 남긴 수, 그 리뷰에 달린 줄 지적 수와 지적이 달린 PR 수 (GitHub 기록을 센 값) */
+  codexReviewedPrs: 151,
+  codexFindings: 124,
+  codexFindingPrs: 54,
   judgePairs: 98,
   judgeAccuracy: 95.9,
   /** scripts/baseline 11/5 실측: 같은 12문항을 같은 모델에 tool · 장부 · 검증 없이 물은 답과 비교 (docs/eval/baseline) */

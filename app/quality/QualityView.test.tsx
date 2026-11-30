@@ -40,11 +40,21 @@ describe("QualityView (심사용 공개 페이지)", () => {
     expect(tiles[2]).toContain("40.2초");
     expect(tiles[4]).toContain("$0.011 · 약 15원");
     expect(html).toContain("561.5일 전");
-    expect(html).toContain("946");
+    expect(html).toContain("1,431");
+    expect(html).toContain("지적 124건 · 54개 PR");
     expect($("a[href='/compare']").length).toBe(1);
     expect($("a[href='/replay']").length).toBe(1);
     // 실행 기록의 질문 · 오류 문구 같은 건 넘기지도 않고 그리지도 않습니다
     expect(html).not.toContain("error");
+  });
+
+  it("같은 날 두 번 돌린 평가는 열 이름에 시각을 붙여 구분한다", () => {
+    const sameDay = [{ ...weekly[0], at: "2026-11-12T22:17:00.000Z" }, { ...weekly[0], at: "2026-11-13T11:05:00.000Z" }, weekly[1]];
+    const $ = load(renderToStaticMarkup(<QualityView weekly={sameDay} ops={ops} generatedAt="2026-11-17T06:00:00.000Z" />));
+    const heads = $("table").first().find("thead th").map((_, el) => $(el).text()).get();
+    expect(heads[1]).toContain("07:17");
+    expect(heads[2]).toContain("오후 08:05");
+    expect(heads[3]).not.toContain(":");
   });
 
   it("기록이 없으면 안내 문구로 대신한다", () => {
