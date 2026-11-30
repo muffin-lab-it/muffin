@@ -13,6 +13,9 @@ const EXAMPLES = ["요즘 원달러 환율이 왜 이렇게 움직여?", "KODEX 
 /** 서버 컴포넌트. 숫자만 받아 그립니다 (테스트는 renderToStaticMarkup) */
 export function QualityView({ weekly, ops, generatedAt }: { weekly: WeeklyPoint[]; ops: OpsPoint | null; generatedAt: string }) {
   const recent = weekly.slice(-6);
+  // 같은 날 두 번 돌린 주(자동 + 수동)는 열 이름이 같아 보여서 그 열에만 시각을 붙입니다
+  const days = recent.map((p) => kst(p.at));
+  const head = (p: WeeklyPoint, i: number) => (days.indexOf(days[i]) !== days.lastIndexOf(days[i]) ? kst(p.at, true) : days[i]);
   const labels = [...new Set(recent.flatMap((p) => p.metrics.map((m) => m.label)))];
   const f = QUALITY_FACTS;
   return (
@@ -34,8 +37,8 @@ export function QualityView({ weekly, ops, generatedAt }: { weekly: WeeklyPoint[
               <thead>
                 <tr>
                   <th scope="col">지표</th>
-                  {recent.map((p) => (
-                    <th key={p.at} scope="col">{kst(p.at)}<small>{p.questions}문항{p.errors ? ` · 오류 ${p.errors}` : ""}</small></th>
+                  {recent.map((p, i) => (
+                    <th key={p.at} scope="col">{head(p, i)}<small>{p.questions}문항{p.errors ? ` · 오류 ${p.errors}` : ""}</small></th>
                   ))}
                 </tr>
               </thead>
@@ -104,7 +107,7 @@ export function QualityView({ weekly, ops, generatedAt }: { weekly: WeeklyPoint[
         <dl className={styles.tiles}>
           <div><dt>테스트</dt><dd>{f.tests.toLocaleString("ko-KR")}개<small>API 키 없이 CI 통과</small></dd></div>
           <div><dt>머지한 PR</dt><dd>{f.mergedPrs}개<small>6명 · 10/2 ~</small></dd></div>
-          <div><dt>Codex 리뷰</dt><dd>{f.codexReviewedPrs}개 PR<small>지적 {f.codexFindingsFixed}건 반영</small></dd></div>
+          <div><dt>Codex 리뷰</dt><dd>{f.codexReviewedPrs}개 PR<small>지적 {f.codexFindings}건 · {f.codexFindingPrs}개 PR</small></dd></div>
           <div><dt>근거 판정 정확도</dt><dd>{f.judgeAccuracy}%<small>사람이 매긴 정답 쌍 {f.judgePairs}개</small></dd></div>
         </dl>
       </section>
