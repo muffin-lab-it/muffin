@@ -112,12 +112,14 @@ export function appliedIn(question: string, ex: Example): Applied | null {
   }
   if (ex.unit === "%" && /이자/.test(question) && /대출|빌리|빌린|예금|원금/.test(question)) {
     // 월 이율("월 1%에서 2%")과 다달이 넣는 돈(적금 · "월 100만원") · 이자 금액("월 이자 50만원")은 원금 × 연이율 꼴이 아닙니다
-    if (/월\s*(?:이율|금리|리)|월\s*\d[\d.]*\s*(?:%|퍼센트|프로)|적금|씩/.test(question)) return null;
+    if (/월\s*(?:이율|이자율|금리|리(?![가-힣]))|월리|월\s*\d[\d.]*\s*(?:%|퍼센트|프로)|적금|씩/.test(question)) return null;
     const p = soleAmount(rest, "won");
     if (!p || /(?:월|매달|매월|달에|이자|이자는|이자가|납입)\s*$/.test(p.before) || amounts(rest, "foreign").length > 0) return null;
     const monthly = /한\s*달|매달|매월|월별|월간|월\s*이자|달마다|다달이|월\s*(?:기준|단위|납입)/.test(question);
     // 한 달 이자도 1년 이자도 아닌 기간 말("월 …", "달 …")이 남아 있으면 1년 이자로 넘겨짚지 않습니다 (#189 Codex 리뷰)
     if (!monthly && /월|달(?!러)/.test(rest)) return null;
+    // 하루 · 한 주 · 분기 이자는 날수 세는 방식이 정해져 있지 않아 다루지 않습니다 (#189 Codex 리뷰)
+    if (/하루|매일|일별|일일|일주일|한\s*주|매주|주별|주간|보름|반년|분기|반기|시간당/.test(rest)) return null;
     const per = monthly ? 12 : 1;
     return { kind: "interest", principal: p.value, monthly, from: Math.round((p.value * ex.from) / 100 / per), to: Math.round((p.value * ex.to) / 100 / per), change: Math.round((p.value * (ex.to - ex.from)) / 100 / per) };
   }
