@@ -34,6 +34,7 @@ import { deepNote, deepRefs, ensureDeep, withDeepNumbers } from "./deep";
 import { ensureRateReference, ensureRateYear, rateReferenceNote, rateYearNote, withRateReference, yearRates } from "./rate-trend";
 import { addExampleCalc, exampleNote, withExampleNumbers } from "./example-calc";
 import { ensureMoneyValue, moneyValueNote, moneyValueRows } from "./money-value";
+import { addProductNature, productNatureNote } from "./product-nature";
 import { ensureRelation, relationHeadline, relationHidden, relationNote, relationRefs, trimRelationRepeats, withRelationNumbers } from "./relation";
 import { ensureCpiCategories, ensureOtherPairs } from "./supplement";
 import { cpiCauseNote, cpiRescuedRefs } from "./cpi";
@@ -261,6 +262,8 @@ async function runStages({ question: asked, depth, area }: ResearchInput, { onEv
   const mentioned = await ensureMentioned(ctx, question, muffinTools);
   // 질문에 적힌 가상의 숫자("3%에서 4%로")는 코드가 계산해 계산 항목으로 올립니다 (example-calc.ts)
   const example = addExampleCalc(ctx, question);
+  // ETF 의 원금 보장 · 예금자보호를 물으면 상품 성격을 장부에 올립니다 (product-nature.ts)
+  const nature = addProductNature(ctx, question);
   // 나라를 말하지 않은 정책금리 질문이면 미국 정책금리 1년 비교도 참고로 받습니다 (베타 B2, rate-trend.ts). 관계 질문 · 가상의 숫자 질문은 각자 정한 지표만 봅니다
   const [, rateRef] = await Promise.all([ensureRateYear(ctx, muffinTools, question, depth === "deep"), relation || example ? Promise.resolve(null) : ensureRateReference(ctx, muffinTools, question)]);
   // Deep Dive 면 질문이 말한 지표(환율 · 지수 · 물가 · 실업률)를 지난 1년으로도 받습니다 (src/agent/deep.ts). 지수 값(30일 공식 종가)을 받은 뒤라 지수 카드 · 차트는 그대로입니다
@@ -323,6 +326,7 @@ async function runStages({ question: asked, depth, area }: ResearchInput, { onEv
     ...(basket ? basketRows(ctx.evidence).map((r) => r.e.id) : []),
     ...(relation ? relationRefs(ctx.evidence, relation) : []),
     ...(moneyValue ? moneyValueRows(ctx.evidence).map((e) => e.id) : []),
+    ...(nature ? [nature.id] : []),
     ...mentioned,
   ]);
   for (const id of ensured) rescued.add(id);
@@ -348,7 +352,7 @@ async function runStages({ question: asked, depth, area }: ResearchInput, { onEv
   // 조사 · 정제가 각각 쓴 "확인하지 못한 것" 을 합쳐 줄인 뒤 넘깁니다 (같은 말 · 작업 과정 줄 제외, src/agent/trim.ts)
   const gapInputs = trimGapInputs([...notes.gaps, ...(facts?.unverified ?? [])]);
   const writerNotes = { ...notes, gaps: gapInputs };
-  const input = [todayLine(), writerInput(question, writerLedger, writerNotes, writerFactsShown ? { ...writerFactsShown, unverified: [] } : writerFactsShown), droppedNote(facts, ctx.evidence, rescued), movement ? movementNote(movement, movementId, ctx.evidence, shown, dropped) : "", movement && swing ? swingNote(movement, movementId) : "", plan.intent === "cause" ? cpiCauseNote(ctx.evidence, shown, question) : "", indexPicks.length > 0 ? indexNote(ctx.evidence, indexPicks) : "", rateYearNote(ctx.evidence), rateReferenceNote(ctx.evidence, rateRef), rateStatementNote(ctx.evidence, rateStatement, ctx.raw), deep ? deepNote(ctx.evidence, deep) : "", newsCardNote(ctx.evidence), macroNewsNote(macroNews), relation ? relationNote(ctx.evidence, relation) : "", basket ? basketNote(ctx.evidence) : "", scope ? scopeNote(scope) : "", offTopic ? offTopicNote(offTopic) : "", moneyValue ? moneyValueNote(ctx.evidence) : "", example ? exampleNote(example) : ""]
+  const input = [todayLine(), writerInput(question, writerLedger, writerNotes, writerFactsShown ? { ...writerFactsShown, unverified: [] } : writerFactsShown), droppedNote(facts, ctx.evidence, rescued), movement ? movementNote(movement, movementId, ctx.evidence, shown, dropped) : "", movement && swing ? swingNote(movement, movementId) : "", plan.intent === "cause" ? cpiCauseNote(ctx.evidence, shown, question) : "", indexPicks.length > 0 ? indexNote(ctx.evidence, indexPicks) : "", rateYearNote(ctx.evidence), rateReferenceNote(ctx.evidence, rateRef), rateStatementNote(ctx.evidence, rateStatement, ctx.raw), deep ? deepNote(ctx.evidence, deep) : "", newsCardNote(ctx.evidence), macroNewsNote(macroNews), relation ? relationNote(ctx.evidence, relation) : "", basket ? basketNote(ctx.evidence) : "", scope ? scopeNote(scope) : "", offTopic ? offTopicNote(offTopic) : "", moneyValue ? moneyValueNote(ctx.evidence) : "", example ? exampleNote(example) : "", nature ? productNatureNote(nature) : ""]
     .filter(Boolean)
     .join("\n\n");
   const writeCtx = new RunContext(ctx);
