@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ResearchContext } from "./context";
-import { addExampleCalc, exampleIn, exampleNote, withExampleNumbers } from "./example-calc";
+import { addExampleCalc, appliedIn, exampleIn, exampleNote, withExampleNumbers } from "./example-calc";
 import { verify } from "./verify";
 
 describe("질문에 적힌 가상의 숫자 계산 (11/22)", () => {
@@ -55,5 +55,62 @@ describe("질문에 적힌 가상의 숫자 계산 (11/22)", () => {
       const result = verify(withExampleNumbers(empty, e), ctx.evidence);
       expect(result.failures).toEqual([]);
     }
+  });
+});
+
+describe("질문에 적힌 금액에 적용한 계산 (12/8 2차 베타)", () => {
+  const empty = { summary: "예시 계산이에요.", numbers: [], why: [], impact: [], caveats: [], dataGaps: [], nextTopics: [] };
+  const AD = "환율이 1300원에서 1400원으로 오르면 월 1000달러 해외 광고비는 원화로 얼마나 늘어나나요? 수수료는 제외해 주세요.";
+  const DEBT = "달러 매입채무 10000달러가 있고 장부 환율 1300원, 결산 환율 1400원이면 외화환산손익은 얼마인가요? 계산 방향과 가정을 설명해 주세요.";
+  const LOAN = "변동금리 대출 1억원의 연이율이 4%에서 5%가 되면 한 달 이자가 얼마나 늘어나나요? 원금은 그대로라고 가정해 주세요.";
+
+  it("외화 금액에 두 환율을 곱한다. '에서' 없이 나란히 적은 두 환율도 읽는다", () => {
+    const ad = addExampleCalc(new ResearchContext(), AD)!;
+    expect(ad.values).toMatchObject({ applied: "fx", quantity: 1000, amountFrom: 1_300_000, amountTo: 1_400_000, change: 100_000 });
+    expect(ad.values.position).toBeUndefined();
+    expect(exampleIn(DEBT)).toEqual({ from: 1300, to: 1400, unit: "원" });
+    const debt = addExampleCalc(new ResearchContext(), DEBT)!;
+    expect(debt.values).toMatchObject({ quantity: 10000, amountFrom: 13_000_000, amountTo: 14_000_000, change: 1_000_000, position: "갚을 외화" });
+    expect(exampleNote(debt)).toContain("손실(외화환산손실) 방향");
+    expect(exampleNote(ad)).not.toContain("외화환산");
+  });
+
+  it("원금에 두 연이율을 곱해 한 달(÷12) 또는 1년 이자를 낸다", () => {
+    const loan = addExampleCalc(new ResearchContext(), LOAN)!;
+    expect(loan.values).toMatchObject({ applied: "interest", principal: 100_000_000, period: "한 달", amountFrom: 333_333, amountTo: 416_667, change: 83_334 });
+    expect(exampleNote(loan)).toContain("원금 × 연이율 ÷ 12");
+    const year = addExampleCalc(new ResearchContext(), "대출 5,000만원의 금리가 3%에서 4%로 오르면 이자가 얼마나 늘어?")!;
+    expect(year.values).toMatchObject({ principal: 50_000_000, period: "1년", amountFrom: 1_500_000, amountTo: 2_000_000, change: 500_000 });
+  });
+
+  it("적용할 금액이 없거나 둘 이상이면 적용하지 않고 두 값의 차이만 계산한다", () => {
+    expect(appliedIn("환율이 1300원에서 1400원으로 오르면?", { from: 1300, to: 1400, unit: "원" })).toBeNull();
+    expect(appliedIn("환율이 1300원에서 1400원으로 오르면 1000달러와 500달러는 각각 얼마야?", { from: 1300, to: 1400, unit: "원" })).toBeNull();
+    expect(appliedIn("금리가 3%에서 4%로 오르면 얼마나 오른 거야?", { from: 3, to: 4, unit: "%" })).toBeNull();
+    // 이자를 묻지 않은 금액은 원금으로 읽지 않는다
+    expect(appliedIn("물가가 2%에서 3%로 오르면 1만원짜리 점심은 얼마가 돼?", { from: 2, to: 3, unit: "%" })).toBeNull();
+    // 환율 값이 셋이면 어느 것이 처음 · 나중인지 정하지 않는다
+    expect(exampleIn("장부 환율 1300원, 평균 환율 1350원, 결산 환율 1400원이면 손익은?")).toBeNull();
+    expect(addExampleCalc(new ResearchContext(), "금리가 3%에서 4%로 오르면 얼마나 오른 거야?")!.id).toBe("C1");
+  });
+
+  it("코드가 넣는 카드 세 장은 검증을 통과하고, 두 값만 계산한 카드는 겹쳐 넣지 않는다", () => {
+    for (const q of [AD, DEBT, LOAN]) {
+      const ctx = new ResearchContext();
+      const e = addExampleCalc(ctx, q)!;
+      expect(e.id).toBe("C2");
+      const out = withExampleNumbers({ ...empty, numbers: [{ label: "차이", value: "+100원", change: "", asOf: "2026-12-08", ref: "C1" }] }, e);
+      expect(out.numbers).toHaveLength(3);
+      expect(out.numbers[0]!.label).toBe("늘어나는 금액 (가상 예시)");
+      expect(verify(out, ctx.evidence).failures).toEqual([]);
+    }
+  });
+
+  it("작성이 계산 값으로 쓴 문장도 검증을 통과한다", () => {
+    const ctx = new ResearchContext();
+    addExampleCalc(ctx, LOAN);
+    const out = { ...empty, summary: "가상의 예시예요. 연 4%에서 5%가 되면 원금 1억 원의 한 달 이자는 333,333원에서 416,667원으로 83,334원 늘어요." };
+    expect(verify(out, ctx.evidence).failures).toEqual([]);
+    expect(verify({ ...empty, summary: "한 달 이자는 100,000원 늘어요." }, ctx.evidence).failures).not.toEqual([]);
   });
 });
