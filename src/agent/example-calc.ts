@@ -54,34 +54,60 @@ function twoRates(cleaned: string): Example | null {
 
 /** 질문에 적힌 금액에 두 값을 적용한 계산 (12/8 2차 베타: "월 1000달러 광고비는 얼마나 늘어나나요", "1억원 대출의 한 달 이자가 얼마나") */
 export type Applied =
-  | { kind: "fx"; quantity: number; quantityUnit: "달러" | "유로"; from: number; to: number; liability: boolean | null }
-  | { kind: "interest"; principal: number; monthly: boolean; from: number; to: number };
+  | { kind: "fx"; quantity: number; quantityUnit: "달러" | "유로"; from: number; to: number; change: number; liability: boolean | null }
+  | { kind: "interest"; principal: number; monthly: boolean; from: number; to: number; change: number };
 
-const MAGNITUDES: Record<string, number> = { 조: 1e12, 억: 1e8, 천만: 1e7, 백만: 1e6, 만: 1e4, 천: 1e3 };
-const AMOUNT = (unit: string) => new RegExp(`${NUM}\\s*(조|억|천만|백만|만|천)?\\s*(${unit})(?![가-힣]*당)`, "g");
+const num = (t: string | undefined) => (t ? Number(t.replace(/,/g, "")) : 0);
+const SMALL: Record<string, number> = { 천만: 1e7, 백만: 1e6, 만: 1e4, 천: 1e3 };
+/** "2억 5천만원" · "1억 5000만원" · "5,000만원" · "1만 5000원" 처럼 자릿수 단위를 이어 쓴 원화 금액 하나 */
+const WON = new RegExp(`(?:${NUM}\\s*조\\s*)?(?:${NUM}\\s*억\\s*)?(?:${NUM}\\s*(천만|백만|만|천)\\s*)?${NUM}?\\s*원`, "g");
+const FOREIGN = new RegExp(`${NUM}\\s*(조|억|천만|백만|만|천)?\\s*(달러|유로)(?![가-힣]*당)`, "g");
+type Found = { value: number; unit: string; before: string; after: string };
+function amounts(text: string, kind: "won" | "foreign"): Found[] {
+  const out: Found[] = [];
+  for (const m of text.matchAll(kind === "won" ? WON : FOREIGN)) {
+    const value = kind === "won"
+      ? num(m[1]) * 1e12 + num(m[2]) * 1e8 + num(m[3]) * (m[4] ? SMALL[m[4]]! : 0) + num(m[5])
+      : num(m[1]) * (m[2] ? ({ 조: 1e12, 억: 1e8, ...SMALL } as Record<string, number>)[m[2]]! : 1);
+    if (!(value > 0)) continue;
+    out.push({ value, unit: kind === "won" ? "원" : m[3]!, before: text.slice(Math.max(0, m.index - 8), m.index), after: text.slice(m.index + m[0].length, m.index + m[0].length + 4) });
+  }
+  return out;
+}
 /** 질문에 그 단위의 금액이 하나뿐일 때만 읽습니다. 둘 이상이면 어느 금액에 적용할지 코드가 정하지 않습니다 */
-function soleAmount(text: string, unit: string): { value: number; unit: string } | null {
-  const found = [...text.matchAll(AMOUNT(unit))].map((m) => ({ value: Number(m[1]!.replace(/,/g, "")) * (m[2] ? MAGNITUDES[m[2]]! : 1), unit: m[3]! }));
-  const distinct = [...new Map(found.map((f) => [`${f.value}${f.unit}`, f])).values()];
-  return distinct.length === 1 && distinct[0]!.value > 0 ? distinct[0]! : null;
+function soleAmount(text: string, kind: "won" | "foreign"): Found | null {
+  const found = amounts(text, kind);
+  return found.length === 1 ? found[0]! : null;
 }
 
+/**
+ * 못 읽으면 계산하지 않습니다 (12/8 검증: "2억 5천만원" 을 5천만 원으로, "6개월 이자" 를 한 달 이자로, "월 이자 50만원" 을 원금으로,
+ * 엔 환율을 달러 금액에 곱하는 틀린 금액이 검증까지 통과). 틀린 금액보다 두 값의 차이만 답하는 쪽이 낫습니다.
+ */
 export function appliedIn(question: string, ex: Example): Applied | null {
   // 두 값 자체("1300원에서 1400원", "환율 1300원")는 적용할 금액이 아닙니다
   const rest = question.replace(PAIR, " ").replace(new RegExp(`환율\\s*(?:은|는|이|가)?\\s*${NUM}\\s*원`, "g"), " ");
+  // 여러 달 · 여러 해에 걸친 합계는 다루지 않습니다 ("6개월 이자", "3개월 동안 총"). "1년" 만 1년 이자로 읽습니다
+  if (/\d+\s*(?:개월|달(?!러)|주(?![가-힣])|일(?![가-힣])|분기)|[2-9]\s*년|\d{2,}\s*년|동안|총|합계|누적|반기|분기|복리/.test(rest.replace(/\b1\s*년/g, " "))) return null;
   if (ex.unit === "원" && /환율/.test(question)) {
-    const q = soleAmount(rest, "달러|유로");
-    if (!q) return null;
+    const q = soleAmount(rest, "foreign");
+    if (!q || amounts(rest, "won").length > 0) return null;
+    // 다른 통화의 환율을 곱하지 않습니다 ("엔 환율이 … 500달러")
+    const others = q.unit === "달러" ? /엔|유로|위안|파운드/ : /달러|엔|위안|파운드/;
+    if (others.test(question)) return null;
     // 갚을 외화(채무)는 환율이 오르면 원화 부담이 늘고, 받을 외화(채권 · 예금)는 원화로 받는 돈이 늡니다. 둘 다 아니면 방향을 말하지 않습니다
     const liability = /채무|부채|차입|미지급|갚/.test(question) ? true : /채권|미수|예금|외화\s*자산|받을/.test(question) ? false : null;
-    return { kind: "fx", quantity: q.value, quantityUnit: q.unit as "달러" | "유로", from: Math.round(ex.from * q.value), to: Math.round(ex.to * q.value), liability };
+    const from = Math.round(ex.from * q.value);
+    return { kind: "fx", quantity: q.value, quantityUnit: q.unit as "달러" | "유로", from, to: Math.round(ex.to * q.value), change: Math.round((ex.to - ex.from) * q.value), liability };
   }
-  if (ex.unit === "%" && /이자/.test(question) && /대출|빌리|빌린|예금|적금|원금/.test(question)) {
-    const p = soleAmount(rest, "원");
-    if (!p) return null;
-    const monthly = /한\s*달|매달|매월|월\s*이자|달마다|월\s*(?:에|마다)|다달이/.test(question);
+  if (ex.unit === "%" && /이자/.test(question) && /대출|빌리|빌린|예금|원금/.test(question)) {
+    // 월 이율("월 1%에서 2%")과 다달이 넣는 돈(적금 · "월 100만원") · 이자 금액("월 이자 50만원")은 원금 × 연이율 꼴이 아닙니다
+    if (/월\s*(?:이율|금리|리)|월\s*\d[\d.]*\s*(?:%|퍼센트|프로)|적금|씩/.test(question)) return null;
+    const p = soleAmount(rest, "won");
+    if (!p || /(?:월|매달|매월|달에|이자|이자는|이자가|납입)\s*$/.test(p.before) || amounts(rest, "foreign").length > 0) return null;
+    const monthly = /한\s*달|매달|매월|월\s*이자|달마다|다달이/.test(question);
     const per = monthly ? 12 : 1;
-    return { kind: "interest", principal: p.value, monthly, from: Math.round((p.value * ex.from) / 100 / per), to: Math.round((p.value * ex.to) / 100 / per) };
+    return { kind: "interest", principal: p.value, monthly, from: Math.round((p.value * ex.from) / 100 / per), to: Math.round((p.value * ex.to) / 100 / per), change: Math.round((p.value * (ex.to - ex.from)) / 100 / per) };
   }
   return null;
 }
@@ -120,12 +146,12 @@ export function addExampleCalc(ctx: ResearchContext, question: string): Evidence
     tool: EXAMPLE_TOOL,
     label: ap.kind === "fx" ? "가상 예시 계산 · 질문에 적힌 외화 금액의 원화 환산" : `가상 예시 계산 · 질문에 적힌 원금의 ${ap.monthly ? "한 달" : "1년"} 이자`,
     values: ap.kind === "fx"
-      ? { kind: "가상 예시 적용", applied: "fx", currency: "원", quantity: ap.quantity, quantityUnit: ap.quantityUnit, rateFrom: ex.from, rateTo: ex.to, amountFrom: ap.from, amountTo: ap.to, change: ap.to - ap.from, changePct: relativePct, ...(ap.liability === null ? {} : { position: ap.liability ? "갚을 외화" : "받을 외화" }) }
-      : { kind: "가상 예시 적용", applied: "interest", currency: "원", principal: ap.principal, period: ap.monthly ? "한 달" : "1년", fromPct: ex.from, toPct: ex.to, amountFrom: ap.from, amountTo: ap.to, change: ap.to - ap.from },
+      ? { kind: "가상 예시 적용", applied: "fx", currency: "원", quantity: ap.quantity, quantityUnit: ap.quantityUnit, rateFrom: ex.from, rateTo: ex.to, amountFrom: ap.from, amountTo: ap.to, change: ap.change, changePct: relativePct, ...(ap.liability === null ? {} : { position: ap.liability ? "갚을 외화" : "받을 외화" }) }
+      : { kind: "가상 예시 적용", applied: "interest", currency: "원", principal: ap.principal, period: ap.monthly ? "한 달" : "1년", fromPct: ex.from, toPct: ex.to, amountFrom: ap.from, amountTo: ap.to, change: ap.change },
     source: entry.source,
     note: ap.kind === "fx"
       ? `질문에 적힌 ${ap.quantity.toLocaleString("ko-KR")}${ap.quantityUnit} 에 환율 ${ex.from}원 과 ${ex.to}원 을 곱한 값이에요. ${ap.quantity.toLocaleString("ko-KR")} × ${ex.from} = ${won(ap.from)}, ${ap.quantity.toLocaleString("ko-KR")} × ${ex.to} = ${won(ap.to)}. 수수료 · 세금은 넣지 않았고 실제 시장 값이 아니에요.`
-      : `질문에 적힌 원금 ${won(ap.principal)} 에 연 ${ex.from}% 와 ${ex.to}% 를 곱한 ${ap.monthly ? "뒤 12 로 나눈 한 달" : "1년"} 이자예요. 원금이 그대로이고 이자만 낸다고 가정한 단순 계산이라, 원리금을 함께 갚는 대출의 실제 납입액과는 달라요. 1원 미만은 반올림했어요.`,
+      : `질문에 적힌 원금 ${won(ap.principal)} 에 연 ${ex.from}% 와 ${ex.to}% 를 곱한 ${ap.monthly ? "뒤 12 로 나눈 한 달" : "1년"} 이자예요. 원금이 그대로이고 이자만 낸다고 가정한 단순 계산이라, 원리금을 함께 갚는 대출의 실제 납입액과는 달라요. 금액은 각각 1원 미만을 반올림해, 두 금액의 차와 늘어나는 금액이 1원 다를 수 있어요.`,
     lineage: { op: "example", inputs: [entry.id] },
   };
   ctx.addEvidence([applied]);

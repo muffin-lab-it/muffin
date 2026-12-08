@@ -77,7 +77,7 @@ describe("질문에 적힌 금액에 적용한 계산 (12/8 2차 베타)", () =>
 
   it("원금에 두 연이율을 곱해 한 달(÷12) 또는 1년 이자를 낸다", () => {
     const loan = addExampleCalc(new ResearchContext(), LOAN)!;
-    expect(loan.values).toMatchObject({ applied: "interest", principal: 100_000_000, period: "한 달", amountFrom: 333_333, amountTo: 416_667, change: 83_334 });
+    expect(loan.values).toMatchObject({ applied: "interest", principal: 100_000_000, period: "한 달", amountFrom: 333_333, amountTo: 416_667, change: 83_333 });
     expect(exampleNote(loan)).toContain("원금 × 연이율 ÷ 12");
     const year = addExampleCalc(new ResearchContext(), "대출 5,000만원의 금리가 3%에서 4%로 오르면 이자가 얼마나 늘어?")!;
     expect(year.values).toMatchObject({ principal: 50_000_000, period: "1년", amountFrom: 1_500_000, amountTo: 2_000_000, change: 500_000 });
@@ -92,6 +92,26 @@ describe("질문에 적힌 금액에 적용한 계산 (12/8 2차 베타)", () =>
     // 환율 값이 셋이면 어느 것이 처음 · 나중인지 정하지 않는다
     expect(exampleIn("장부 환율 1300원, 평균 환율 1350원, 결산 환율 1400원이면 손익은?")).toBeNull();
     expect(addExampleCalc(new ResearchContext(), "금리가 3%에서 4%로 오르면 얼마나 오른 거야?")!.id).toBe("C1");
+  });
+
+  it("못 읽는 꼴은 계산하지 않는다 (12/8 검증: 틀린 금액이 검증까지 통과하던 꼴)", () => {
+    const pct = { from: 4, to: 5, unit: "%" as const };
+    const won = { from: 1300, to: 1400, unit: "원" as const };
+    // 이어 쓴 금액은 합쳐 읽는다
+    expect(appliedIn("대출 2억 5천만원의 금리가 4%에서 5%가 되면 한 달 이자가 얼마나 늘어?", pct)).toMatchObject({ principal: 250_000_000 });
+    expect(appliedIn("대출 1억 5000만원의 금리가 4%에서 5%가 되면 이자가 얼마나 늘어?", pct)).toMatchObject({ principal: 150_000_000, monthly: false });
+    for (const q of [
+      "예금 1000만원 넣었을 때 금리가 4%에서 5%가 되면 6개월 이자는 얼마나 늘어?",
+      "월 이자 50만원 내는 대출의 금리가 4%에서 5%가 되면 이자가 얼마나 늘어?",
+      "월 100만원 적금의 금리가 4%에서 5%가 되면 이자가 얼마나 늘어?",
+      "대출 1억원의 이자가 월 4%에서 5%가 되면 얼마나 늘어?",
+      "대출 1억원 금리가 4%에서 5%가 되면 3년 동안 이자가 총 얼마나 늘어?",
+    ]) expect(appliedIn(q, pct), q).toBeNull();
+    for (const q of [
+      "엔 환율이 1300원에서 1400원이 되면 500달러는 얼마야?",
+      "유로 환율이 1300원에서 1400원으로 오르면 1000달러는 얼마나 늘어?",
+      "환율이 1300원에서 1400원으로 오르면 월 1000달러씩 3개월 동안 총 얼마나 늘어?",
+    ]) expect(appliedIn(q, won), q).toBeNull();
   });
 
   it("코드가 넣는 카드 세 장은 검증을 통과하고, 두 값만 계산한 카드는 겹쳐 넣지 않는다", () => {
@@ -109,7 +129,7 @@ describe("질문에 적힌 금액에 적용한 계산 (12/8 2차 베타)", () =>
   it("작성이 계산 값으로 쓴 문장도 검증을 통과한다", () => {
     const ctx = new ResearchContext();
     addExampleCalc(ctx, LOAN);
-    const out = { ...empty, summary: "가상의 예시예요. 연 4%에서 5%가 되면 원금 1억 원의 한 달 이자는 333,333원에서 416,667원으로 83,334원 늘어요." };
+    const out = { ...empty, summary: "가상의 예시예요. 연 4%에서 5%가 되면 원금 1억 원의 한 달 이자는 333,333원에서 416,667원으로 83,333원 늘어요." };
     expect(verify(out, ctx.evidence).failures).toEqual([]);
     expect(verify({ ...empty, summary: "한 달 이자는 100,000원 늘어요." }, ctx.evidence).failures).not.toEqual([]);
   });
