@@ -47,9 +47,17 @@ export function exampleIn(question: string): Example | null {
  * 환율이라고 밝힌 값이 정확히 둘일 때만 앞의 것을 처음 값, 뒤의 것을 나중 값으로 읽습니다.
  */
 function twoRates(cleaned: string): Example | null {
-  const rates = [...cleaned.matchAll(new RegExp(`환율\\s*(?:은|는|이|가)?\\s*${NUM}\\s*원`, "g"))].map((m) => Number(m[1]!.replace(/,/g, "")));
-  if (rates.length !== 2 || !(rates[0]! > 0) || rates[0] === rates[1]) return null;
-  return { from: rates[0]!, to: rates[1]!, unit: "원" };
+  const found = [...cleaned.matchAll(new RegExp(`(장부|취득|거래일|발생일|기초|처음|결산|기말|현재|나중)?\\s*환율\\s*(?:은|는|이|가)?\\s*${NUM}\\s*원`, "g"))].map((m) => ({ label: m[1] ?? "", rate: Number(m[2]!.replace(/,/g, "")) }));
+  if (found.length !== 2) return null;
+  // 이름표(장부 · 결산)가 있으면 적힌 순서가 아니라 이름표로 처음 · 나중을 정합니다. "결산 환율 1400원, 장부 환율 1300원" 을 순서대로 읽으면
+  // 손익 방향이 뒤집힙니다 (#189 Codex 리뷰). 이름표가 한쪽만 있거나 둘이 같은 쪽이면 읽지 않습니다
+  const side = (l: string) => (/결산|기말|현재|나중/.test(l) ? "to" : l ? "from" : "");
+  const [a, b] = [side(found[0]!.label), side(found[1]!.label)];
+  if (a !== b && (!a || !b)) return null;
+  if (a && a === b) return null;
+  const [from, to] = a === "to" ? [found[1]!.rate, found[0]!.rate] : [found[0]!.rate, found[1]!.rate];
+  if (!(from > 0) || from === to) return null;
+  return { from, to, unit: "원" };
 }
 
 /** 질문에 적힌 금액에 두 값을 적용한 계산 (12/8 2차 베타: "월 1000달러 광고비는 얼마나 늘어나나요", "1억원 대출의 한 달 이자가 얼마나") */
@@ -62,7 +70,7 @@ const SMALL: Record<string, number> = { 천만: 1e7, 백만: 1e6, 만: 1e4, 천:
 /** "2억 5천만원" · "1억 5000만원" · "5,000만원" · "1만 5000원" 처럼 자릿수 단위를 이어 쓴 원화 금액 하나 */
 const WON = new RegExp(`(?:${NUM}\\s*조\\s*)?(?:${NUM}\\s*억\\s*)?(?:${NUM}\\s*(천만|백만|만|천)\\s*)?${NUM}?\\s*원`, "g");
 const FOREIGN = new RegExp(`${NUM}\\s*(조|억|천만|백만|만|천)?\\s*(달러|유로)(?![가-힣]*당)`, "g");
-type Found = { value: number; unit: string; before: string; after: string };
+type Found = { value: number; unit: string; before: string; after: string; partial: boolean };
 function amounts(text: string, kind: "won" | "foreign"): Found[] {
   const out: Found[] = [];
   for (const m of text.matchAll(kind === "won" ? WON : FOREIGN)) {
@@ -70,14 +78,16 @@ function amounts(text: string, kind: "won" | "foreign"): Found[] {
       ? num(m[1]) * 1e12 + num(m[2]) * 1e8 + num(m[3]) * (m[4] ? SMALL[m[4]]! : 0) + num(m[5])
       : num(m[1]) * (m[2] ? ({ 조: 1e12, 억: 1e8, ...SMALL } as Record<string, number>)[m[2]]! : 1);
     if (!(value > 0)) continue;
-    out.push({ value, unit: kind === "won" ? "원" : m[3]!, before: text.slice(Math.max(0, m.index - 8), m.index), after: text.slice(m.index + m[0].length, m.index + m[0].length + 4) });
+    const before = text.slice(Math.max(0, m.index - 8), m.index);
+    // 식이 다 읽지 못한 이어 쓴 금액("1천5백만원" 의 "5백만원", "1만 5000달러" 의 "5000달러")은 뒤쪽만 걸립니다. 앞에 숫자 · 자릿수 낱말이 붙어 있으면 못 읽은 금액입니다 (#189 Codex 리뷰)
+    out.push({ value, unit: kind === "won" ? "원" : m[3]!, before, after: text.slice(m.index + m[0].length, m.index + m[0].length + 4), partial: /[\d조억만천백십.,]\s*$/.test(before) });
   }
   return out;
 }
 /** 질문에 그 단위의 금액이 하나뿐일 때만 읽습니다. 둘 이상이면 어느 금액에 적용할지 코드가 정하지 않습니다 */
 function soleAmount(text: string, kind: "won" | "foreign"): Found | null {
   const found = amounts(text, kind);
-  return found.length === 1 ? found[0]! : null;
+  return found.length === 1 && !found[0]!.partial ? found[0]! : null;
 }
 
 /**
@@ -105,7 +115,9 @@ export function appliedIn(question: string, ex: Example): Applied | null {
     if (/월\s*(?:이율|금리|리)|월\s*\d[\d.]*\s*(?:%|퍼센트|프로)|적금|씩/.test(question)) return null;
     const p = soleAmount(rest, "won");
     if (!p || /(?:월|매달|매월|달에|이자|이자는|이자가|납입)\s*$/.test(p.before) || amounts(rest, "foreign").length > 0) return null;
-    const monthly = /한\s*달|매달|매월|월\s*이자|달마다|다달이/.test(question);
+    const monthly = /한\s*달|매달|매월|월별|월간|월\s*이자|달마다|다달이|월\s*(?:기준|단위|납입)/.test(question);
+    // 한 달 이자도 1년 이자도 아닌 기간 말("월 …", "달 …")이 남아 있으면 1년 이자로 넘겨짚지 않습니다 (#189 Codex 리뷰)
+    if (!monthly && /월|달(?!러)/.test(rest)) return null;
     const per = monthly ? 12 : 1;
     return { kind: "interest", principal: p.value, monthly, from: Math.round((p.value * ex.from) / 100 / per), to: Math.round((p.value * ex.to) / 100 / per), change: Math.round((p.value * (ex.to - ex.from)) / 100 / per) };
   }

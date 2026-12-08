@@ -114,6 +114,18 @@ describe("질문에 적힌 금액에 적용한 계산 (12/8 2차 베타)", () =>
     ]) expect(appliedIn(q, won), q).toBeNull();
   });
 
+  it("다 읽지 못한 금액 · 뒤집힌 이름표 · 다른 기간 말은 넘겨짚지 않는다 (#189 Codex 리뷰)", () => {
+    const pct = { from: 4, to: 5, unit: "%" as const };
+    expect(appliedIn("대출 1천5백만원의 금리가 4%에서 5%가 되면 한 달 이자가 얼마나 늘어?", pct)).toBeNull();
+    expect(appliedIn("환율이 1300원에서 1400원으로 오르면 1만 5000달러는 얼마나 늘어?", { from: 1300, to: 1400, unit: "원" })).toBeNull();
+    // 결산 환율을 먼저 적어도 장부 → 결산 순서로 읽는다
+    expect(exampleIn("달러 매입채무 10000달러가 있고 결산 환율 1400원, 장부 환율 1300원이면 외화환산손익은 얼마인가요?")).toEqual({ from: 1300, to: 1400, unit: "원" });
+    expect(exampleIn("장부 환율 1300원, 환율 1400원이면 손익은?")).toBeNull();
+    expect(exampleIn("결산 환율 1300원, 기말 환율 1400원이면 손익은?")).toBeNull();
+    expect(appliedIn("대출 1억원의 연이율이 4%에서 5%가 되면 월별 이자는 얼마나 늘어?", pct)).toMatchObject({ monthly: true, change: 83_333 });
+    expect(appliedIn("대출 1억원의 연이율이 4%에서 5%가 되면 석 달 이자는 얼마나 늘어?", pct)).toBeNull();
+  });
+
   it("코드가 넣는 카드 세 장은 검증을 통과하고, 두 값만 계산한 카드는 겹쳐 넣지 않는다", () => {
     for (const q of [AD, DEBT, LOAN]) {
       const ctx = new ResearchContext();
