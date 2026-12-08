@@ -290,7 +290,9 @@ export async function execute({ series, days }: Input): Promise<ToolResult> {
     },
     source: {
       name: "한국은행 경제통계시스템(ECOS)",
-      url: "https://ecos.bok.or.kr",
+      // 값은 ECOS API 에서 받고, 사람이 여는 주소는 한국은행의 기준금리 변경 내역 페이지입니다. ECOS 첫 화면에서는 이 지표를 다시 찾아야 합니다
+      // (12/7 2차 베타: "통계 · 발표문으로 바로 가는 링크가 없다"). 12/8 페이지의 최근 값이 tool 값과 같은 것을 확인
+      url: "https://www.bok.or.kr/portal/singl/baseRate/list.do?menuNo=200656",
       asOf: data.asOf,
     },
     note:
